@@ -17,7 +17,8 @@ use crate::theme;
 
 const ICON: f32 = 16.0;
 const ANIMATION_SECONDS: f32 = 0.24;
-const HOVER_SECONDS: f64 = 0.5;
+
+const HOVER_SECONDS: f64 = 0.2;
 const LEAVE_SECONDS: f64 = 0.12;
 /// Matches the rounding Windows gives the window's own corners.
 const BUTTON_RADIUS: u8 = 6;

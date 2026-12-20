@@ -1,16 +1,16 @@
 //! The app: owns the notes and settings, shows the bar (root window) and one
 //! window per note, applies commands and saves changes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use egui::{Pos2, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel, pos2};
+use egui::{Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
 use time::UtcOffset;
 
 use crate::commands::{self, Command};
 use crate::date_label;
 use crate::layout;
-use crate::model::{NoteId, NoteStore, Settings};
+use crate::model::{Note, NoteId, NoteStore, Settings};
 use crate::storage::{AutoSave, NoteRepository, Snapshot};
 use crate::theme;
 use crate::ui::note_window::{self, NoteAction};
@@ -23,6 +23,7 @@ const APP_TITLE: &str = "Fridge Note";
 /// Options for the root window, which is the bar.
 pub fn root_viewport() -> ViewportBuilder {
     frameless(ViewportBuilder::default().with_app_id("fridge-note"))
+        .with_resizable(false)
         .with_inner_size(layout::BAR_SIZE)
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
@@ -33,7 +34,6 @@ fn frameless(builder: ViewportBuilder) -> ViewportBuilder {
     builder
         .with_title(APP_TITLE)
         .with_decorations(false)
-        .with_resizable(false)
         .with_taskbar(false)
 }
 
@@ -45,13 +45,10 @@ pub struct FridgeNoteApp {
     utc_offset: UtcOffset,
     screen: Vec2,
     bar_placed: bool,
-    /// Position each note window is opened at. Changes only when the app
-    /// moves a note (tidy up); a drag by the user moves the window itself.
-    anchors: HashMap<NoteId, Pos2>,
     /// Notes drawn last frame, to tell an existing window from a new one.
     open_notes: HashSet<NoteId>,
-    /// New note whose title should get the keyboard focus.
-    focus_title: Option<NoteId>,
+    /// New note whose text should get the keyboard focus.
+    focus_text: Option<NoteId>,
 }
 
 impl FridgeNoteApp {
@@ -70,12 +67,6 @@ impl FridgeNoteApp {
             }
         };
 
-        let anchors = snapshot
-            .notes
-            .iter()
-            .map(|note| (note.id, pos2(note.position[0], note.position[1])))
-            .collect();
-
         Self {
             store: NoteStore::from_notes(snapshot.notes),
             settings: snapshot.settings,
@@ -84,9 +75,8 @@ impl FridgeNoteApp {
             utc_offset: date_label::local_offset(),
             screen: layout::FALLBACK_SCREEN,
             bar_placed: false,
-            anchors,
             open_notes: HashSet::new(),
-            focus_title: None,
+            focus_text: None,
         }
     }
 
@@ -121,7 +111,6 @@ impl FridgeNoteApp {
             Command::Quit => ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close),
             Command::CloseNote(id) => {
                 self.store.remove(id);
-                self.anchors.remove(&id);
             }
             Command::CycleColor(id) => self.store.cycle_color(id),
         }
@@ -133,22 +122,20 @@ impl FridgeNoteApp {
         let id = self
             .store
             .create(date_label::now_unix(), [position.x, position.y]);
-        self.anchors.insert(id, position);
-        self.focus_title = Some(id);
+        self.focus_text = Some(id);
         self.settings.notes_hidden = false;
     }
 
     fn tidy_notes(&mut self, ctx: &egui::Context) {
         self.settings.notes_hidden = false;
-        let ids = self.store.ids();
-        for (id, position) in ids
-            .into_iter()
-            .zip(layout::tidy_positions(self.store.len(), self.screen))
-        {
+        let sizes = self
+            .store
+            .notes()
+            .iter()
+            .map(|note| Vec2::from(note.size).max(layout::MIN_NOTE_SIZE));
+        let positions = layout::tidy_positions(sizes, self.screen);
+        for (id, position) in self.store.ids().into_iter().zip(positions) {
             self.store.set_position(id, [position.x, position.y]);
-            self.anchors.insert(id, position);
-            // Explicit move: the anchor may already equal this spot while
-            // the window was dragged elsewhere.
             ctx.send_viewport_cmd_to(note_viewport(id), ViewportCommand::OuterPosition(position));
         }
     }
@@ -156,7 +143,7 @@ impl FridgeNoteApp {
     // ---------------------------------------------------------------------
     // Windows
 
-    /// Keeps the screen size current and puts the bar at the bottom centre
+    /// Keeps the screen size current and puts the bar at the top centre
     /// once that size is known.
     fn place_bar(&mut self, ctx: &egui::Context) {
         if let Some(size) = ctx.input(|i| i.viewport().monitor_size) {
@@ -176,7 +163,6 @@ impl FridgeNoteApp {
         if self.settings.notes_hidden {
             // Not drawing a viewport closes its window. Reopened notes start
             // from where they were last saved.
-            self.anchors.clear();
             self.open_notes.clear();
             return commands;
         }
@@ -186,30 +172,34 @@ impl FridgeNoteApp {
             let Some(note) = self.store.get(id) else {
                 continue;
             };
-            let anchor = *self
-                .anchors
-                .entry(id)
-                .or_insert_with(|| pos2(note.position[0], note.position[1]));
             let label = date_label::created_label(note.created_at, now, self.utc_offset);
-            let focus_title = self.focus_title == Some(id);
+            let focus_text = self.focus_text == Some(id);
             let was_open = self.open_notes.contains(&id);
 
-            let builder = frameless(ViewportBuilder::default())
-                .with_inner_size(layout::NOTE_SIZE)
-                .with_position(anchor)
+            let mut builder = frameless(ViewportBuilder::default())
+                .with_resizable(true)
+                .with_min_inner_size(layout::MIN_NOTE_SIZE)
                 .with_window_level(self.window_level());
+            // Only set initial geometry. Reapplying it during a native drag
+            // can move or resize the window back to the previous frame.
+            if !was_open {
+                builder = builder
+                    .with_inner_size(Vec2::from(note.size).max(layout::MIN_NOTE_SIZE))
+                    .with_position(note.position);
+            }
 
             let store = &mut self.store;
-            let (shortcuts, action, moved_to) =
+            let (shortcuts, action) =
                 ctx.show_viewport_immediate(note_viewport(id), builder, |ui, _class| {
                     let ctx = ui.ctx().clone();
                     let shortcuts = commands::from_shortcuts(&ctx);
 
                     let mut action = None;
                     store.edit(id, |note| {
-                        let output = note_window::show(ui, note, &label, focus_title);
+                        let output = note_window::show(ui, note, &label, focus_text);
                         action = output.action;
-                        output.edited
+                        let changed = was_open && ctx.input(|i| update_geometry(note, i));
+                        output.edited || changed
                     });
 
                     // Alt+F4 only throws away an empty note, so text is never
@@ -222,16 +212,7 @@ impl FridgeNoteApp {
                         }
                     }
 
-                    // A focused window that is not where the note says has
-                    // been dragged by the user.
-                    let moved_to = ctx.input(|i| {
-                        let viewport = i.viewport();
-                        (was_open && viewport.focused == Some(true))
-                            .then_some(viewport.outer_rect)
-                            .flatten()
-                            .map(|rect| rect.min)
-                    });
-                    (shortcuts, action, moved_to)
+                    (shortcuts, action)
                 });
 
             commands.extend(shortcuts);
@@ -239,11 +220,8 @@ impl FridgeNoteApp {
                 NoteAction::Close => Command::CloseNote(id),
                 NoteAction::CycleColor => Command::CycleColor(id),
             }));
-            if let Some(pos) = moved_to {
-                self.store.set_position(id, [pos.x, pos.y]);
-            }
-            if focus_title {
-                self.focus_title = None;
+            if focus_text {
+                self.focus_text = None;
             }
             drawn.insert(id);
         }
@@ -287,6 +265,26 @@ impl FridgeNoteApp {
     }
 }
 
+/// Record both dimensions and position, since dragging the top or left
+/// edge changes both. Keep the normal bounds when the window is maximized.
+fn update_geometry(note: &mut Note, input: &egui::InputState) -> bool {
+    let viewport = input.viewport();
+    if viewport.minimized == Some(true) || viewport.maximized == Some(true) {
+        return false;
+    }
+    let previous = (note.position, note.size);
+    let size = input.viewport_rect().size();
+    if size.x >= layout::MIN_NOTE_SIZE.x && size.y >= layout::MIN_NOTE_SIZE.y {
+        note.size = size.into();
+    }
+    if viewport.focused == Some(true)
+        && let Some(rect) = viewport.outer_rect
+    {
+        note.position = rect.min.into();
+    }
+    (note.position, note.size) != previous
+}
+
 fn note_viewport(id: NoteId) -> ViewportId {
     ViewportId::from_hash_of(("fridge-note", id))
 }
@@ -318,5 +316,42 @@ impl eframe::App for FridgeNoteApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.store.take_dirty();
         self.save_now();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{RawInput, Rect, pos2, vec2};
+
+    #[test]
+    fn resizing_from_top_left_saves_both_bounds_once() {
+        let ctx = egui::Context::default();
+        let mut store = NoteStore::default();
+        let id = store.create(0, [100.0, 120.0]);
+        store.take_dirty();
+        for (maximized, dirty) in [(false, true), (false, false), (true, false)] {
+            let size = if maximized {
+                vec2(1920.0, 1080.0)
+            } else {
+                vec2(320.0, 360.0)
+            };
+            let mut input = RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let viewport = input.viewports.get_mut(&ViewportId::ROOT).unwrap();
+            viewport.focused = Some(true);
+            viewport.maximized = Some(maximized);
+            viewport.outer_rect = Some(Rect::from_min_size(pos2(40.0, 60.0), size));
+            let mut output = ctx.run_ui(input, |ui| {
+                store.edit(id, |note| ui.input(|i| update_geometry(note, i)));
+            });
+            output.textures_delta.clear();
+            assert_eq!(store.take_dirty(), dirty);
+            let note = store.get(id).unwrap();
+            assert_eq!(note.position, [40.0, 60.0]);
+            assert_eq!(note.size, [320.0, 360.0]);
+        }
     }
 }

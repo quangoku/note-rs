@@ -3,6 +3,8 @@
 
 use egui::{Pos2, Vec2, pos2, vec2};
 
+use crate::model::Note;
+
 // Every window is exactly the size of what it shows, with nothing
 // see-through around it, so the rounded corners, outline and shadow that
 // Windows draws around a window fit it closely.
@@ -14,8 +16,8 @@ const BAR_TOP_GAP: f32 = 12.0;
 /// Notes the app places itself (new ones, tidy up) start below the bar.
 const NOTES_TOP: f32 = BAR_TOP_GAP + BAR_SIZE.y + 16.0;
 
-/// A note's window: the paper.
-pub const NOTE_SIZE: Vec2 = vec2(260.0, 300.0);
+/// Leave room for the magnet, editor, date and color control.
+pub const MIN_NOTE_SIZE: Vec2 = vec2(180.0, 160.0);
 
 /// Gap between the bar and a tooltip below it.
 pub const TOOLTIP_GAP: f32 = 8.0;
@@ -44,31 +46,37 @@ pub fn new_note_position(n: usize, screen: Vec2) -> Pos2 {
     let shift = (n / SPOTS.len()) as f32 * 24.0;
     clamp_to_screen(
         pos2(spot[0] * screen.x + shift, spot[1] * screen.y + shift),
+        Note::default_size().into(),
         screen,
     )
 }
 
 /// Neat rows from the top-left corner, wrapping at the screen edge.
-pub fn tidy_positions(count: usize, screen: Vec2) -> Vec<Pos2> {
-    const START: Vec2 = vec2(32.0, NOTES_TOP);
+pub fn tidy_positions(sizes: impl IntoIterator<Item = Vec2>, screen: Vec2) -> Vec<Pos2> {
+    const LEFT: f32 = 32.0;
     const GAP: f32 = 8.0;
-    let step = NOTE_SIZE + vec2(GAP, GAP);
-    let columns = (((screen.x - START.x) / step.x).floor() as usize).max(1);
-    (0..count)
-        .map(|i| {
-            let (row, col) = (i / columns, i % columns);
-            clamp_to_screen(
-                pos2(START.x + col as f32 * step.x, START.y + row as f32 * step.y),
-                screen,
-            )
+    let mut next = pos2(LEFT, NOTES_TOP);
+    let mut row_height = 0.0_f32;
+    sizes
+        .into_iter()
+        .map(|size| {
+            if next.x > LEFT && next.x + size.x > screen.x {
+                next.x = LEFT;
+                next.y += row_height + GAP;
+                row_height = 0.0;
+            }
+            let position = clamp_to_screen(next, size, screen);
+            next.x += size.x + GAP;
+            row_height = row_height.max(size.y);
+            position
         })
         .collect()
 }
 
 /// Keeps a note on screen and below the bar (unless the screen is too
 /// short for both, where staying on screen wins).
-fn clamp_to_screen(pos: Pos2, screen: Vec2) -> Pos2 {
-    let max = (screen - NOTE_SIZE).max(Vec2::ZERO);
+fn clamp_to_screen(pos: Pos2, size: Vec2, screen: Vec2) -> Pos2 {
+    let max = (screen - size).max(Vec2::ZERO);
     pos2(
         pos.x.clamp(0.0, max.x),
         pos.y.max(NOTES_TOP).min(max.y).max(0.0),
@@ -90,21 +98,29 @@ mod tests {
     #[test]
     fn new_notes_stay_on_screen() {
         let screen = vec2(1280.0, 720.0);
+        let size = Vec2::from(Note::default_size());
         for n in 0..40 {
             let pos = new_note_position(n, screen);
-            assert!(pos.x >= 0.0 && pos.x + NOTE_SIZE.x <= screen.x);
-            assert!(pos.y >= NOTES_TOP && pos.y + NOTE_SIZE.y <= screen.y);
+            assert!(pos.x >= 0.0 && pos.x + size.x <= screen.x);
+            assert!(pos.y >= NOTES_TOP && pos.y + size.y <= screen.y);
         }
     }
 
     #[test]
     fn tidy_wraps_into_rows() {
         let screen = vec2(1280.0, 1080.0);
-        let positions = tidy_positions(5, screen);
-        // 1280 px fits 4 notes of 308 px per row.
+        let positions = tidy_positions([Note::default_size().into(); 5], screen);
         assert_eq!(positions[3].y, positions[0].y);
         assert!(positions[4].y > positions[0].y);
         assert!(positions[0].y >= NOTES_TOP);
         assert_eq!(positions[4].x, positions[0].x);
+    }
+
+    #[test]
+    fn tidy_uses_each_width_and_the_tallest_note_in_a_row() {
+        let sizes = [vec2(410.0, 370.0), vec2(200.0, 180.0), vec2(300.0, 200.0)];
+        let positions = tidy_positions(sizes, vec2(800.0, 800.0));
+        assert_eq!(positions[1], positions[0] + vec2(418.0, 0.0));
+        assert_eq!(positions[2], positions[0] + vec2(0.0, 378.0));
     }
 }

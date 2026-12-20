@@ -39,14 +39,14 @@ impl PaperColor {
         Self::nth(index + 1)
     }
 
-    /// Human-readable name, used in hover text.
+    /// Human-readable name for the color button's accessibility label.
     pub fn label(self) -> &'static str {
         match self {
-            PaperColor::Yellow => "vàng",
-            PaperColor::Pink => "hồng",
-            PaperColor::Mint => "xanh lá",
-            PaperColor::Blue => "xanh dương",
-            PaperColor::Orange => "cam",
+            PaperColor::Yellow => "yellow",
+            PaperColor::Pink => "pink",
+            PaperColor::Mint => "mint green",
+            PaperColor::Blue => "blue",
+            PaperColor::Orange => "orange",
         }
     }
 }
@@ -56,8 +56,6 @@ impl PaperColor {
 pub struct Note {
     pub id: NoteId,
     #[serde(default)]
-    pub title: String,
-    #[serde(default)]
     pub body: String,
     #[serde(default)]
     pub color: PaperColor,
@@ -65,23 +63,30 @@ pub struct Note {
     pub created_at: i64,
     /// Top-left corner of the note window on screen, in logical points.
     pub position: [f32; 2],
+    /// Width and height in logical points. Older files used a fixed paper size.
+    #[serde(default = "Note::default_size")]
+    pub size: [f32; 2],
 }
 
 impl Note {
+    pub const fn default_size() -> [f32; 2] {
+        [260.0, 300.0]
+    }
+
     pub fn new(id: NoteId, color: PaperColor, created_at: i64, position: [f32; 2]) -> Self {
         Self {
             id,
-            title: String::new(),
             body: String::new(),
             color,
             created_at,
             position,
+            size: Self::default_size(),
         }
     }
 
     /// True when the note has no visible text.
     pub fn is_blank(&self) -> bool {
-        self.title.trim().is_empty() && self.body.trim().is_empty()
+        self.body.trim().is_empty()
     }
 }
 
@@ -105,7 +110,7 @@ mod tests {
         assert!(note.is_blank());
         note.body = "  \n ".into();
         assert!(note.is_blank());
-        note.title = "Đi chợ".into();
+        note.body = "Đi chợ".into();
         assert!(!note.is_blank());
     }
 }

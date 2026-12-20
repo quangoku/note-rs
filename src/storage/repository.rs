@@ -113,10 +113,19 @@ mod tests {
     }
 
     #[test]
+    fn old_notes_use_the_original_paper_size() {
+        let file: FileFormat = serde_json::from_str(
+            r#"{"version":1,"notes":[{"id":1,"body":"Hello","created_at":0,"position":[20,30]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(file.snapshot.notes[0].size, [260.0, 300.0]);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let repo = temp_repo("roundtrip");
         let mut note = Note::new(NoteId(3), PaperColor::Mint, 1_700_000_000, [120.0, 80.0]);
-        note.title = "Đi chợ".into();
+        note.size = [420.0, 236.0];
         note.body = "Trứng, sữa tươi\nRau muống".into();
         let snapshot = Snapshot {
             settings: Settings {

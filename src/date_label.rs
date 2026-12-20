@@ -12,11 +12,11 @@ pub fn now_unix() -> i64 {
     OffsetDateTime::now_utc().unix_timestamp()
 }
 
-/// "Vừa xong" for the first minute, then "Hôm nay", "Hôm qua",
+/// "Just now" for the first minute, then "Today", "Yesterday",
 /// "dd/mm" this year, and "dd/mm/yyyy" before that.
 pub fn created_label(created_at: i64, now: i64, offset: UtcOffset) -> String {
     if (0..60).contains(&(now - created_at)) {
-        return "Vừa xong".to_owned();
+        return "Just now".to_owned();
     }
     let (Ok(created), Ok(today)) = (
         OffsetDateTime::from_unix_timestamp(created_at),
@@ -28,9 +28,9 @@ pub fn created_label(created_at: i64, now: i64, offset: UtcOffset) -> String {
     let today = today.to_offset(offset).date();
 
     if created == today {
-        "Hôm nay".to_owned()
+        "Today".to_owned()
     } else if today.previous_day() == Some(created) {
-        "Hôm qua".to_owned()
+        "Yesterday".to_owned()
     } else if created.year() == today.year() {
         format!("{:02}/{:02}", created.day(), u8::from(created.month()))
     } else {
@@ -55,9 +55,9 @@ mod tests {
     #[test]
     fn labels() {
         let utc = UtcOffset::UTC;
-        assert_eq!(created_label(NOW - 5, NOW, utc), "Vừa xong");
-        assert_eq!(created_label(NOW - 2 * HOUR, NOW, utc), "Hôm nay");
-        assert_eq!(created_label(NOW - DAY, NOW, utc), "Hôm qua");
+        assert_eq!(created_label(NOW - 5, NOW, utc), "Just now");
+        assert_eq!(created_label(NOW - 2 * HOUR, NOW, utc), "Today");
+        assert_eq!(created_label(NOW - DAY, NOW, utc), "Yesterday");
         assert_eq!(created_label(NOW - 5 * DAY, NOW, utc), "15/12");
         assert_eq!(created_label(NOW - 365 * DAY, NOW, utc), "20/12/2025");
     }
@@ -67,7 +67,7 @@ mod tests {
         // 2026-12-19 20:00 UTC is already 2026-12-20 03:00 in Vietnam (UTC+7).
         let vietnam = UtcOffset::from_hms(7, 0, 0).unwrap();
         let created = NOW - 14 * HOUR;
-        assert_eq!(created_label(created, NOW, UtcOffset::UTC), "Hôm qua");
-        assert_eq!(created_label(created, NOW, vietnam), "Hôm nay");
+        assert_eq!(created_label(created, NOW, UtcOffset::UTC), "Yesterday");
+        assert_eq!(created_label(created, NOW, vietnam), "Today");
     }
 }

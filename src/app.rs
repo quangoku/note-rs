@@ -296,7 +296,6 @@ impl eframe::App for FridgeNoteApp {
 
         let mut commands = commands::from_shortcuts(&ctx);
         let state = SnackbarState {
-            note_count: self.store.len(),
             notes_hidden: self.settings.notes_hidden,
             always_on_top: self.settings.always_on_top,
         };

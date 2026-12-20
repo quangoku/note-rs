@@ -9,8 +9,15 @@ use crate::model::Note;
 // see-through around it, so the rounded corners, outline and shadow that
 // Windows draws around a window fit it closely.
 
-/// The snackbar's window.
-pub const BAR_SIZE: Vec2 = vec2(404.0, 48.0);
+pub const BAR_PADDING: f32 = 6.0;
+pub const BAR_BUTTON: f32 = 36.0;
+pub const BAR_GAP: f32 = 3.0;
+pub const BAR_DIVIDER_WIDTH: f32 = 11.0;
+/// Five square buttons and two dividers, with a gap between each item.
+pub const BAR_SIZE: Vec2 = vec2(
+    2.0 * BAR_PADDING + 5.0 * BAR_BUTTON + 2.0 * BAR_DIVIDER_WIDTH + 6.0 * BAR_GAP,
+    2.0 * BAR_PADDING + BAR_BUTTON,
+);
 /// Gap between the top of the screen and the bar.
 const BAR_TOP_GAP: f32 = 12.0;
 /// Notes the app places itself (new ones, tidy up) start below the bar.

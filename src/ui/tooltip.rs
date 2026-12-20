@@ -77,7 +77,7 @@ mod tests {
 
     #[test]
     fn sits_centred_below_the_bar() {
-        let bar = Rect::from_min_size(pos2(500.0, 12.0), vec2(404.0, 48.0));
+        let bar = Rect::from_min_size(pos2(500.0, 12.0), crate::layout::BAR_SIZE);
         let anchor = Rect::from_min_size(pos2(100.0, 6.0), vec2(36.0, 36.0));
         let size = vec2(80.0, 24.0);
         let at = place(bar, anchor, size);

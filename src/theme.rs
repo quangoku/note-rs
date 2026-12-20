@@ -17,7 +17,6 @@ pub const BAR_FILL: Color32 = Color32::from_rgb(0xFA, 0xF9, 0xF6);
 pub const BAR_DIVIDER: Color32 = Color32::from_rgb(0xDC, 0xD8, 0xCF);
 pub const BAR_HOVER: Color32 = Color32::from_rgb(0xEC, 0xE9, 0xE2);
 pub const BAR_ACTIVE: Color32 = Color32::from_rgb(0xE4, 0xE0, 0xD7);
-pub const BAR_LABEL: Color32 = Color32::from_rgb(0x5F, 0x5B, 0x53);
 
 /// Colours of one paper: the sheet and its magnet.
 #[derive(Debug, Clone, Copy)]
@@ -48,7 +47,6 @@ const fn hex(rgb: u32) -> Color32 {
 // Fonts
 
 const HAND_FAMILY: &str = "hand";
-const BOLD_FAMILY: &str = "ui-bold";
 
 /// Handwritten font for note text.
 pub fn hand(size: f32) -> FontId {
@@ -58,11 +56,6 @@ pub fn hand(size: f32) -> FontId {
 /// Regular UI font.
 pub fn ui(size: f32) -> FontId {
     FontId::proportional(size)
-}
-
-/// Semi-bold UI font for the primary button.
-pub fn ui_bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(BOLD_FAMILY.into()))
 }
 
 /// Installs fonts and light visuals on the context.
@@ -75,21 +68,18 @@ pub fn install(ctx: &egui::Context) {
 /// built-in fonts, so the app still runs on other systems.
 struct SystemFonts {
     ui: Option<&'static str>,
-    ui_bold: Option<&'static str>,
     hand: Option<&'static str>,
 }
 
 #[cfg(windows)]
 const SYSTEM_FONTS: SystemFonts = SystemFonts {
     ui: Some("segoeui.ttf"),
-    ui_bold: Some("segoeuib.ttf"),
     hand: Some("segoepr.ttf"),
 };
 
 #[cfg(not(windows))]
 const SYSTEM_FONTS: SystemFonts = SystemFonts {
     ui: None,
-    ui_bold: None,
     hand: None,
 };
 
@@ -111,7 +101,6 @@ fn font_definitions() -> FontDefinitions {
         Some(key.to_owned())
     };
     let ui = load("system-ui", SYSTEM_FONTS.ui);
-    let ui_bold = load("system-ui-bold", SYSTEM_FONTS.ui_bold);
     let hand = load("system-hand", SYSTEM_FONTS.hand);
 
     let with_fallback = |first: Option<String>| -> Vec<String> {
@@ -119,11 +108,7 @@ fn font_definitions() -> FontDefinitions {
     };
     fonts
         .families
-        .insert(FontFamily::Proportional, with_fallback(ui.clone()));
-    fonts.families.insert(
-        FontFamily::Name(BOLD_FAMILY.into()),
-        with_fallback(ui_bold.or(ui)),
-    );
+        .insert(FontFamily::Proportional, with_fallback(ui));
     fonts
         .families
         .insert(FontFamily::Name(HAND_FAMILY.into()), with_fallback(hand));

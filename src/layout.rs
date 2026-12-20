@@ -1,7 +1,7 @@
 //! Window sizes and where windows go on screen. Pure geometry, so it can be
 //! tested without opening windows.
 
-use egui::{Pos2, Vec2, pos2, vec2};
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
 use crate::model::Note;
 
@@ -13,28 +13,28 @@ pub const BAR_PADDING: f32 = 6.0;
 pub const BAR_BUTTON: f32 = 36.0;
 pub const BAR_GAP: f32 = 3.0;
 pub const BAR_DIVIDER_WIDTH: f32 = 11.0;
+pub const COMPACT_BAR_WIDTH: f32 = 2.0 * BAR_PADDING + BAR_BUTTON;
 /// Five square buttons and two dividers, with a gap between each item.
 pub const BAR_SIZE: Vec2 = vec2(
-    2.0 * BAR_PADDING + 5.0 * BAR_BUTTON + 2.0 * BAR_DIVIDER_WIDTH + 6.0 * BAR_GAP,
+    COMPACT_BAR_WIDTH + 4.0 * BAR_BUTTON + 2.0 * BAR_DIVIDER_WIDTH + 6.0 * BAR_GAP,
     2.0 * BAR_PADDING + BAR_BUTTON,
 );
-/// Gap between the top of the screen and the bar.
-const BAR_TOP_GAP: f32 = 12.0;
-/// Notes the app places itself (new ones, tidy up) start below the bar.
-const NOTES_TOP: f32 = BAR_TOP_GAP + BAR_SIZE.y + 16.0;
+pub const COMPACT_BAR_SIZE: Vec2 = vec2(COMPACT_BAR_WIDTH, BAR_SIZE.y);
+const BAR_MARGIN: f32 = 12.0;
+const NOTES_TOP: f32 = 76.0;
 
 /// Leave room for the magnet, editor, date and color control.
 pub const MIN_NOTE_SIZE: Vec2 = vec2(180.0, 160.0);
 
-/// Gap between the bar and a tooltip below it.
+/// Gap between the bar and its tooltip.
 pub const TOOLTIP_GAP: f32 = 8.0;
 
 /// Screen size assumed until the real one is known.
 pub const FALLBACK_SCREEN: Vec2 = vec2(1920.0, 1080.0);
 
-/// Top centre of the screen.
-pub fn bar_position(screen: Vec2) -> Pos2 {
-    pos2(((screen.x - BAR_SIZE.x) / 2.0).max(0.0), BAR_TOP_GAP)
+/// The bottom-right of the usable desktop, excluding the taskbar.
+pub fn bar_position(work_area: Rect, width: f32) -> Pos2 {
+    (work_area.max - vec2(width + BAR_MARGIN, BAR_SIZE.y + BAR_MARGIN)).max(work_area.min)
 }
 
 /// Where the `n`-th new note lands: spots spread over the upper part of
@@ -80,8 +80,7 @@ pub fn tidy_positions(sizes: impl IntoIterator<Item = Vec2>, screen: Vec2) -> Ve
         .collect()
 }
 
-/// Keeps a note on screen and below the bar (unless the screen is too
-/// short for both, where staying on screen wins).
+/// Keep a top margin when there is room for it.
 fn clamp_to_screen(pos: Pos2, size: Vec2, screen: Vec2) -> Pos2 {
     let max = (screen - size).max(Vec2::ZERO);
     pos2(
@@ -95,11 +94,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bar_is_centered_at_the_top() {
-        let screen = vec2(1920.0, 1080.0);
-        let pos = bar_position(screen);
-        assert_eq!(pos.x + BAR_SIZE.x / 2.0, screen.x / 2.0);
-        assert_eq!(pos.y, BAR_TOP_GAP);
+    fn bar_keeps_its_right_edge_above_the_taskbar() {
+        let area = Rect::from_min_max(pos2(-1920.0, 0.0), pos2(0.0, 1040.0));
+        for size in [COMPACT_BAR_SIZE, BAR_SIZE] {
+            assert_eq!(bar_position(area, size.x) + size, pos2(-12.0, 1028.0));
+        }
     }
 
     #[test]

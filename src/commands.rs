@@ -10,6 +10,7 @@ use crate::model::NoteId;
 pub enum Command {
     NewNote,
     ToggleNotesHidden,
+    ToggleToolbar,
     TidyNotes,
     ToggleAlwaysOnTop,
     Quit,
@@ -27,8 +28,9 @@ const fn ctrl_shift(key: Key) -> KeyboardShortcut {
 
 /// Checked in this order; the Ctrl+Shift one goes first so plain Ctrl
 /// shortcuts don't swallow it.
-const SHORTCUTS: [(KeyboardShortcut, Command); 5] = [
+const SHORTCUTS: [(KeyboardShortcut, Command); 6] = [
     (ctrl_shift(Key::A), Command::TidyNotes),
+    (ctrl_shift(Key::B), Command::ToggleToolbar),
     (ctrl(Key::N), Command::NewNote),
     (ctrl(Key::H), Command::ToggleNotesHidden),
     (ctrl(Key::T), Command::ToggleAlwaysOnTop),

@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use egui::{Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
+use egui::{Pos2, Rect, Vec2, ViewportBuilder, ViewportCommand, ViewportId, WindowLevel};
 use time::UtcOffset;
 
 use crate::commands::{self, Command};
@@ -24,7 +24,7 @@ const APP_TITLE: &str = "Fridge Note";
 pub fn root_viewport() -> ViewportBuilder {
     frameless(ViewportBuilder::default().with_app_id("fridge-note"))
         .with_resizable(false)
-        .with_inner_size(layout::BAR_SIZE)
+        .with_inner_size(layout::COMPACT_BAR_SIZE)
         .with_window_level(WindowLevel::AlwaysOnTop)
 }
 
@@ -44,7 +44,8 @@ pub struct FridgeNoteApp {
     autosave: AutoSave,
     utc_offset: UtcOffset,
     screen: Vec2,
-    bar_placed: bool,
+    bar_work_area: Option<Rect>,
+    bar_collapsed: bool,
     /// Notes drawn last frame, to tell an existing window from a new one.
     open_notes: HashSet<NoteId>,
     /// New note whose text should get the keyboard focus.
@@ -74,7 +75,8 @@ impl FridgeNoteApp {
             autosave: AutoSave::new(SAVE_DELAY),
             utc_offset: date_label::local_offset(),
             screen: layout::FALLBACK_SCREEN,
-            bar_placed: false,
+            bar_work_area: None,
+            bar_collapsed: true,
             open_notes: HashSet::new(),
             focus_text: None,
         }
@@ -94,6 +96,7 @@ impl FridgeNoteApp {
     fn apply(&mut self, command: Command, ctx: &egui::Context) {
         match command {
             Command::NewNote => self.new_note(),
+            Command::ToggleToolbar => self.bar_collapsed = !self.bar_collapsed,
             Command::ToggleNotesHidden => {
                 self.settings.notes_hidden = !self.settings.notes_hidden;
                 self.store.mark_dirty();
@@ -143,18 +146,20 @@ impl FridgeNoteApp {
     // ---------------------------------------------------------------------
     // Windows
 
-    /// Keeps the screen size current and puts the bar at the top centre
-    /// once that size is known.
-    fn place_bar(&mut self, ctx: &egui::Context) {
+    /// Dock on startup and when the usable desktop changes. Otherwise
+    /// preserve a position chosen by dragging the toolbar.
+    fn place_bar(&mut self, ctx: &egui::Context) -> Rect {
         if let Some(size) = ctx.input(|i| i.viewport().monitor_size) {
             self.screen = size;
         }
-        if !self.bar_placed && ctx.input(|i| i.viewport().monitor_size.is_some()) {
-            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(layout::bar_position(
-                self.screen,
-            )));
-            self.bar_placed = true;
+        let area =
+            monitor_work_area(ctx).unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, self.screen));
+        if self.bar_work_area != Some(area) {
+            let pos = layout::bar_position(area, ctx.viewport_rect().width());
+            ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos));
+            self.bar_work_area = Some(area);
         }
+        area
     }
 
     fn show_notes(&mut self, ctx: &egui::Context) -> Vec<Command> {
@@ -285,6 +290,45 @@ fn update_geometry(note: &mut Note, input: &egui::InputState) -> bool {
     (note.position, note.size) != previous
 }
 
+/// Windows reports the monitor's work area in desktop pixels, including
+/// the monitor offset. egui uses logical points for viewport positions.
+#[cfg(windows)]
+fn monitor_work_area(ctx: &egui::Context) -> Option<Rect> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+
+    let scale = ctx.pixels_per_point();
+    let center = ctx.input(|i| i.viewport().outer_rect)?.center() * scale;
+    let point = POINT {
+        x: center.x.round() as i32,
+        y: center.y.round() as i32,
+    };
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the point is passed by value and info is a writable
+    // MONITORINFO with the size required by GetMonitorInfoW.
+    unsafe {
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() || GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+    }
+    let bounds = info.rcWork;
+    Some(Rect::from_min_max(
+        egui::pos2(bounds.left as f32, bounds.top as f32) / scale,
+        egui::pos2(bounds.right as f32, bounds.bottom as f32) / scale,
+    ))
+}
+
+#[cfg(not(windows))]
+fn monitor_work_area(_ctx: &egui::Context) -> Option<Rect> {
+    None
+}
+
 fn note_viewport(id: NoteId) -> ViewportId {
     ViewportId::from_hash_of(("fridge-note", id))
 }
@@ -292,17 +336,18 @@ fn note_viewport(id: NoteId) -> ViewportId {
 impl eframe::App for FridgeNoteApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.place_bar(&ctx);
+        let work_area = self.place_bar(&ctx);
 
         let mut commands = commands::from_shortcuts(&ctx);
         let state = SnackbarState {
+            collapsed: self.bar_collapsed,
             notes_hidden: self.settings.notes_hidden,
             always_on_top: self.settings.always_on_top,
         };
         let bar = snackbar::show(ui, &state);
         commands.extend(bar.command);
         if let Some(tip) = &bar.tooltip {
-            tooltip::show(&ctx, tip);
+            tooltip::show(&ctx, tip, work_area);
         }
         commands.extend(self.show_notes(&ctx));
 

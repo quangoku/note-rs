@@ -168,18 +168,18 @@ pub fn show(ui: &mut Ui, state: &SnackbarState) -> SnackbarOutput {
         &mut tooltip,
     );
 
-    // Always on top.
+    // Pin notes above other windows.
     let label = if state.always_on_top {
-        "Always on top · click to turn off"
+        "Unpin notes"
     } else {
-        "Always on top"
+        "Keep notes on top"
     };
     let response = icon_button(
         ui,
         next(BAR_BUTTON),
         "always-on-top",
         Icon::Pin,
-        "Always on top",
+        label,
         state.always_on_top,
     );
     track(
@@ -474,9 +474,9 @@ mod tests {
         assert_eq!(bar.frame(true, moved(12.0)), None);
         bar.time += 0.35;
         assert_eq!(bar.frame(true, moved(24.0)), None);
-        bar.time += 0.25;
+        bar.time += HOVER_SECONDS / 2.0;
         assert_eq!(bar.frame(true, vec![]), None);
-        bar.time += 0.3;
+        bar.time += HOVER_SECONDS / 2.0;
         assert_eq!(bar.frame(true, vec![]), Some(Command::ToggleToolbar));
         for _ in 0..20 {
             let x = bar.width - 24.0;

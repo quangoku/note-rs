@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// When true the note windows are closed; the snackbar stays.
     pub notes_hidden: bool,
-    /// Keep the snackbar and the notes above other windows.
+    /// Keep notes above other windows. The snackbar is always on top.
     pub always_on_top: bool,
 }
 

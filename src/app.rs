@@ -68,6 +68,10 @@ impl FridgeNoteApp {
             }
         };
 
+        Self::from_snapshot(snapshot, repository)
+    }
+
+    fn from_snapshot(snapshot: Snapshot, repository: Option<NoteRepository>) -> Self {
         Self {
             store: NoteStore::from_notes(snapshot.notes),
             settings: snapshot.settings,
@@ -82,7 +86,7 @@ impl FridgeNoteApp {
         }
     }
 
-    fn window_level(&self) -> WindowLevel {
+    fn note_window_level(&self) -> WindowLevel {
         if self.settings.always_on_top {
             WindowLevel::AlwaysOnTop
         } else {
@@ -105,11 +109,6 @@ impl FridgeNoteApp {
             Command::ToggleAlwaysOnTop => {
                 self.settings.always_on_top = !self.settings.always_on_top;
                 self.store.mark_dirty();
-                // Note windows pick the level up from their builder.
-                ctx.send_viewport_cmd_to(
-                    ViewportId::ROOT,
-                    ViewportCommand::WindowLevel(self.window_level()),
-                );
             }
             Command::Quit => ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Close),
             Command::CloseNote(id) => {
@@ -184,7 +183,7 @@ impl FridgeNoteApp {
             let mut builder = frameless(ViewportBuilder::default())
                 .with_resizable(true)
                 .with_min_inner_size(layout::MIN_NOTE_SIZE)
-                .with_window_level(self.window_level());
+                .with_window_level(self.note_window_level());
             // Only set initial geometry. Reapplying it during a native drag
             // can move or resize the window back to the previous frame.
             if !was_open {
@@ -367,6 +366,26 @@ impl eframe::App for FridgeNoteApp {
 mod tests {
     use super::*;
     use egui::{RawInput, Rect, pos2, vec2};
+
+    #[test]
+    fn toggling_note_pinning_keeps_the_snackbar_on_top() {
+        assert_eq!(root_viewport().window_level, Some(WindowLevel::AlwaysOnTop));
+        let ctx = egui::Context::default();
+        let mut app = FridgeNoteApp::from_snapshot(Snapshot::default(), None);
+        for level in [WindowLevel::Normal, WindowLevel::AlwaysOnTop] {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| {
+                app.apply(Command::ToggleAlwaysOnTop, ui.ctx());
+            });
+            output.textures_delta.clear();
+            assert_eq!(app.note_window_level(), level);
+            assert!(
+                !output.viewport_output[&ViewportId::ROOT]
+                    .commands
+                    .iter()
+                    .any(|cmd| matches!(cmd, ViewportCommand::WindowLevel(_)))
+            );
+        }
+    }
 
     #[test]
     fn resizing_from_top_left_saves_both_bounds_once() {
